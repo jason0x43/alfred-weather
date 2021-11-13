@@ -3,66 +3,67 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"time"
 )
 
-var ccIconNames = map[string]string{
-	"clear":               "clear",
-	"mostly_clear":        "mostlysunny",
-	"partly_cloudy":       "partlycloudy",
-	"mostly_cloudy":       "mostlycloudy",
-	"cloudy":              "cloudy",
-	"fog":                 "fog",
-	"fog_light":           "hazy",
-	"drizzle":             "rain",
-	"rain_light":          "rain",
-	"rain":                "rain",
-	"rain_heavy":          "rain",
-	"tstorm":              "tstorms",
-	"flurries":            "flurries",
-	"snow_light":          "snow",
-	"snow":                "snow",
-	"snow_heavy":          "snow",
-	"ice_pellets_light":   "sleet",
-	"ice_pellets":         "sleet",
-	"ice_pellets_heavy":   "sleet",
-	"freezing_drizzle":    "sleet",
-	"freezing_rain_light": "sleet",
-	"freezing_rain":       "sleet",
-	"freezing_rain_heavy": "sleet",
+var ccIconNames = map[int]string{
+	1000: "clear",
+	1100: "mostlysunny",
+	1101: "partlycloudy",
+	1102: "mostlycloudy",
+	1001: "cloudy",
+	2000: "fog",
+	2100: "hazy",
+	4000: "rain",
+	4200: "rain",
+	4001: "rain",
+	4201: "rain",
+	8000: "tstorms",
+	5001: "flurries",
+	5100: "snow",
+	5000: "snow",
+	5101: "snow",
+	7102: "sleet",
+	7000: "sleet",
+	7101: "sleet",
+	6000: "sleet",
+	6200: "sleet",
+	6001: "sleet",
+	6201: "sleet",
 }
 
-var ccDescriptions = map[string]string{
-	"clear":               "Clear",
-	"mostly_clear":        "Mostly sunny",
-	"partly_cloudy":       "Partly cloudy",
-	"mostly_cloudy":       "Mostly cloudy",
-	"cloudy":              "Cloudy",
-	"fog":                 "Fog",
-	"fog_light":           "Light fog",
-	"drizzle":             "Drizzle",
-	"rain_light":          "Light rain",
-	"rain":                "Rain",
-	"rain_heavy":          "Heavy rain",
-	"tstorm":              "Thunderstorms",
-	"flurries":            "Flurries",
-	"snow_light":          "Light snow",
-	"snow":                "Snow",
-	"snow_heavy":          "Heavy snow",
-	"ice_pellets_light":   "Light sleet",
-	"ice_pellets":         "Sleet",
-	"ice_pellets_heavy":   "Heavy sleet",
-	"freezing_drizzle":    "Freezing drizzle",
-	"freezing_rain_light": "Light freezing rain",
-	"freezing_rain":       "Freezing rain",
-	"freezing_rain_heavy": "Heavy freezing rain",
+var ccDescriptions = map[int]string{
+	1000: "Clear",
+	1100: "Mostly sunny",
+	1101: "Partly cloudy",
+	1102: "Mostly cloudy",
+	1001: "Cloudy",
+	2000: "Fog",
+	2100: "Light fog",
+	4000: "Drizzle",
+	4200: "Light rain",
+	4001: "Rain",
+	4201: "Heavy rain",
+	8000: "Thunderstorms",
+	5001: "Flurries",
+	5100: "Light snow",
+	5000: "Snow",
+	5101: "Heavy snow",
+	7102: "Light sleet",
+	7000: "Sleet",
+	7101: "Heavy sleet",
+	6000: "Freezing drizzle",
+	6200: "Light freezing rain",
+	6001: "Freezing rain",
+	6201: "Heavy freezing rain",
 }
 
-const ccAPI = "https://api.climacell.co/v3/weather"
+const ccAPI = "https://api.tomorrow.io/v4"
 
-const ccUnits = "si"
+const ccUnits = "metric"
 
 // ClimaCell is a weather service handle
 type ClimaCell struct {
@@ -84,11 +85,22 @@ type ccStringValue struct {
 }
 
 type ccCurrent struct {
-	Temp         ccFloatValue  `json:"temp"`
-	ApparentTemp ccFloatValue  `json:"feels_like"`
-	Humidity     ccFloatValue  `json:"humidity"`
-	WeatherCode  ccStringValue `json:"weather_code"`
-	Time         ccStringValue `json:"observation_time"`
+	startTime string
+	values    struct {
+		humidity            float64
+		temperature         float64
+		temperatureApparent float64
+		weatherCode         int
+	}
+}
+
+type ccCurrentResponse struct {
+	data struct {
+		timelines []struct {
+			endTime   string
+			intervals []ccCurrent
+		}
+	}
 }
 
 type ccDaily struct {
@@ -109,12 +121,24 @@ type ccDaily struct {
 	WeatherCode ccStringValue `json:"weather_code"`
 }
 
+type ccDailyResponse struct {
+	data struct {
+		timelines []struct {
+			endTime   string
+			intervals []ccDaily
+		}
+	}
+}
+
+
 type ccHourly struct {
-	Temp              ccFloatValue  `json:"temp"`
-	ApparentTemp      ccFloatValue  `json:"feels_like"`
-	PrecipProbability ccIntValue    `json:"precipitation_probability"`
-	Time              ccStringValue `json:"observation_time"`
-	WeatherCode       ccStringValue `json:"weather_code"`
+	StartTime string `json:"startTime"`
+	Values    struct {
+		PrecipProbability   float64 `json:"precipitationProbability"`
+		Temperature         float64 `json:"temperature"`
+		TemperatureApparent float64 `json:"temperatureApparent"`
+		WeatherCode         int     `json:"weatherCode"`
+	} `json:"values"`
 }
 
 // NewClimaCell returns a new ClimaCell handle
@@ -143,11 +167,11 @@ func (f *ClimaCell) Forecast(l Location) (weather Weather, err error) {
 
 	weather.URL = fmt.Sprintf("%s?lat=%f&lon=%f&units=%s", ccAPI, l.Latitude, l.Longitude, ccUnits)
 
-	weather.Current.Summary = ccDescriptions[current.WeatherCode.Value]
-	weather.Current.Icon = ccIconNames[current.WeatherCode.Value]
-	weather.Current.Humidity = current.Humidity.Value
-	weather.Current.Temp = temperature(current.Temp.Value)
-	weather.Current.ApparentTemp = temperature(current.ApparentTemp.Value)
+	weather.Current.Summary = ccDescriptions[current.values.weatherCode]
+	weather.Current.Icon = ccIconNames[current.values.weatherCode]
+	weather.Current.Humidity = current.values.humidity
+	weather.Current.Temp = temperature(current.values.temperature)
+	weather.Current.ApparentTemp = temperature(current.values.temperatureApparent)
 
 	for _, d := range daily {
 		highTemp := d.Temp[0].Max.Value
@@ -176,12 +200,12 @@ func (f *ClimaCell) Forecast(l Location) (weather Weather, err error) {
 
 	for _, d := range hourly {
 		f := hourlyForecast{
-			Time:         parseTime(d.Time.Value),
-			Icon:         ccIconNames[d.WeatherCode.Value],
-			Summary:      ccDescriptions[d.WeatherCode.Value],
-			Temp:         temperature(d.Temp.Value),
-			ApparentTemp: temperature(d.ApparentTemp.Value),
-			Precip:       d.PrecipProbability.Value,
+			Time:         parseTime(d.StartTime),
+			Icon:         ccIconNames[d.Values.WeatherCode],
+			Summary:      ccDescriptions[d.Values.WeatherCode],
+			Temp:         temperature(d.Values.Temperature),
+			ApparentTemp: temperature(d.Values.TemperatureApparent),
+			Precip:       int(math.Round(d.Values.PrecipProbability)),
 		}
 		weather.Hourly = append(weather.Hourly, f)
 	}
@@ -193,16 +217,13 @@ func (f *ClimaCell) DailyForecast(l Location) (data []ccDaily, err error) {
 	dlog.Printf("getting daily forecast for %#v", l)
 
 	query := url.Values{}
-	query.Set("lat", fmt.Sprintf("%f", l.Latitude))
-	query.Set("lon", fmt.Sprintf("%f", l.Longitude))
+	query.Set("location", fmt.Sprintf("%f,%f", l.Latitude, l.Longitude))
 	query.Set("apikey", f.apiKey)
-	query.Set("unit_system", ccUnits)
-	query.Set("start_time", "now")
-	query.Set("fields", "temp,feels_like,precipitation_probability,weather_code,sunrise,sunset")
+	query.Set("units", ccUnits)
+	query.Set("timesteps", "1h")
+	query.Set("fields", "temperature,temperatureApparent,precipitationProbability,weatherCode,sunriseTime,sunsetTime")
 
-	url := fmt.Sprintf("%s/forecast/daily?%s", ccAPI, query.Encode())
-
-	dlog.Printf("getting URL %s", url)
+	url := fmt.Sprintf("%s/timelines?%s", ccAPI, query.Encode())
 
 	var request *http.Request
 	if request, err = http.NewRequest("GET", url, nil); err != nil {
@@ -227,13 +248,13 @@ func (f *ClimaCell) HourlyForecast(l Location) (data []ccHourly, err error) {
 	dlog.Printf("getting hourly forecast for %#v", l)
 
 	query := url.Values{}
-	query.Set("lat", fmt.Sprintf("%f", l.Latitude))
-	query.Set("lon", fmt.Sprintf("%f", l.Longitude))
+	query.Set("location", fmt.Sprintf("%f,%f", l.Latitude, l.Longitude))
 	query.Set("apikey", f.apiKey)
-	query.Set("unit_system", ccUnits)
-	query.Set("fields", "temp,feels_like,precipitation_probability,weather_code")
+	query.Set("units", ccUnits)
+	query.Set("timesteps", "1h")
+	query.Set("fields", "temperature,temperatureApparent,precipitationProbability,weatherCode")
 
-	url := fmt.Sprintf("%s/forecast/hourly?%s", ccAPI, query.Encode())
+	url := fmt.Sprintf("%s/timelines?%s", ccAPI, query.Encode())
 
 	var request *http.Request
 	if request, err = http.NewRequest("GET", url, nil); err != nil {
@@ -258,13 +279,13 @@ func (f *ClimaCell) CurrentConditions(l Location) (data ccCurrent, err error) {
 	dlog.Printf("getting current conditions for %#v", l)
 
 	query := url.Values{}
-	query.Set("lat", fmt.Sprintf("%f", l.Latitude))
-	query.Set("lon", fmt.Sprintf("%f", l.Longitude))
+	query.Set("location", fmt.Sprintf("%f,%f", l.Latitude, l.Longitude))
 	query.Set("apikey", f.apiKey)
-	query.Set("unit_system", ccUnits)
-	query.Set("fields", "temp,feels_like,weather_code,humidity")
+	query.Set("units", ccUnits)
+	query.Set("timesteps", "1h")
+	query.Set("fields", "temperature,temperatureApparent,weatherCode,humidity")
 
-	url := fmt.Sprintf("%s/realtime?%s", ccAPI, query.Encode())
+	url := fmt.Sprintf("%s/timelines?%s", ccAPI, query.Encode())
 
 	dlog.Printf("getting URL %s", url)
 
