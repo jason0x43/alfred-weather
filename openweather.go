@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"time"
@@ -66,6 +67,7 @@ type owWeather struct {
 			Description string `json:"description"`
 			Icon        string `json:"icon"`
 		} `json:"weather"`
+		Precip float64 `json:"pop"`
 	} `json:"daily"`
 	Hourly []struct {
 		Time         int64   `json:"dt"`
@@ -76,6 +78,7 @@ type owWeather struct {
 			Description string `json:"description"`
 			Icon        string `json:"icon"`
 		} `json:"weather"`
+		Precip float64 `json:"pop"`
 	} `json:"hourly"`
 	Timezone string `json:"timezone"`
 }
@@ -138,9 +141,7 @@ func (f *OpenWeather) Forecast(l Location) (weather Weather, err error) {
 			LowTemp:  temperature(d.Temp.Min),
 			Sunrise:  time.Unix(d.SunriseTime, 0),
 			Sunset:   time.Unix(d.SunsetTime, 0),
-
-			// OpenWeather doesn't support precip chance
-			Precip: -1,
+			Precip:   int(math.Round(d.Precip * 100)),
 		}
 		weather.Daily = append(weather.Daily, f)
 	}
@@ -152,6 +153,7 @@ func (f *OpenWeather) Forecast(l Location) (weather Weather, err error) {
 			Summary:      d.Weather[0].Description,
 			Temp:         temperature(d.Temp),
 			ApparentTemp: temperature(d.ApparentTemp),
+			Precip:       int(math.Round(d.Precip * 100)),
 		}
 		weather.Hourly = append(weather.Hourly, f)
 	}
