@@ -12,7 +12,7 @@ const (
 	unitsMetric units = "Metric"
 
 	serviceOpenWeather = "OpenWeather"
-	serviceClimaCell   = "ClimaCell"
+	serviceTomorrowIo  = "Tomorrow.io"
 )
 
 func round(val float64) int64 {

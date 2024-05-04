@@ -111,8 +111,8 @@ func getWeather(query string) (loc Location, weather Weather, err error) {
 			if weather, err = service.Forecast(loc); err != nil {
 				return
 			}
-		case serviceClimaCell:
-			service := NewClimaCell(config.ClimaCellKey)
+		case serviceTomorrowIo:
+			service := NewTomorrowIo(config.TomorrowIoKey)
 			if weather, err = service.Forecast(loc); err != nil {
 				return
 			}
@@ -142,8 +142,8 @@ func validateConfig() error {
 	switch config.Service {
 	case serviceOpenWeather:
 		hasKey = config.OpenWeatherKey != ""
-	case serviceClimaCell:
-		hasKey = config.ClimaCellKey != ""
+	case serviceTomorrowIo:
+		hasKey = config.TomorrowIoKey != ""
 	}
 
 	if !hasKey {

@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
+	"io/fs"
 	"log"
 	"os"
 	"path"
@@ -50,8 +50,8 @@ func (c OptionsCommand) Items(arg, data string) (items []alfred.Item, err error)
 					items = append(items, makeStringChoice("Service", string(serviceOpenWeather)))
 				}
 
-				if alfred.FuzzyMatches(string(serviceClimaCell), value) {
-					items = append(items, makeStringChoice("Service", string(serviceClimaCell)))
+				if alfred.FuzzyMatches(string(serviceTomorrowIo), value) {
+					items = append(items, makeStringChoice("Service", string(serviceTomorrowIo)))
 				}
 
 				return
@@ -123,8 +123,8 @@ func (c OptionsCommand) Items(arg, data string) (items []alfred.Item, err error)
 
 		case "Icons":
 			if name == "Icons" {
-				var dirs []os.FileInfo
-				if dirs, err = ioutil.ReadDir("icons"); err != nil {
+				var dirs []fs.DirEntry
+				if dirs, err = os.ReadDir("icons"); err != nil {
 					return
 				}
 				for _, dir := range dirs {
