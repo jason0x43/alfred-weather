@@ -29,7 +29,7 @@ var owIconNames = map[string]string{
 	"50n": "nt_hazy",
 }
 
-const owAPI = "https://api.openweathermap.org/data/2.5/onecall"
+const owAPI = "https://api.openweathermap.org/data/3.0/onecall"
 
 // OpenWeather is a weather service handle
 type OpenWeather struct {
