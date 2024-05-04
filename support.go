@@ -11,7 +11,6 @@ const (
 	unitsUS     units = "US"
 	unitsMetric units = "Metric"
 
-	serviceDarkSky     = "Dark Sky"
 	serviceOpenWeather = "OpenWeather"
 	serviceClimaCell   = "ClimaCell"
 )

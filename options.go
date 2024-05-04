@@ -46,10 +46,6 @@ func (c OptionsCommand) Items(arg, data string) (items []alfred.Item, err error)
 		switch field.Name {
 		case "Service":
 			if name == "Service" {
-				if alfred.FuzzyMatches(string(serviceDarkSky), value) {
-					items = append(items, makeStringChoice("Service", string(serviceDarkSky)))
-				}
-
 				if alfred.FuzzyMatches(string(serviceOpenWeather), value) {
 					items = append(items, makeStringChoice("Service", string(serviceOpenWeather)))
 				}
