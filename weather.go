@@ -70,7 +70,9 @@ type Weather struct {
 // IsAtNight indicates whether a given time is at night
 func (w *Weather) IsAtNight(t time.Time) bool {
 	for i := 0; i < len(w.Daily)-1; i++ {
-		if t.After(w.Daily[i].Sunset) && t.Before(w.Daily[i+1].Sunrise) {
+		sunset := w.Daily[i].Sunset
+		sunrise := w.Daily[i+1].Sunrise
+		if !sunset.IsZero() && !sunrise.IsZero() && t.After(sunset) && t.Before(sunrise) {
 			return true
 		}
 	}

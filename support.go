@@ -52,6 +52,9 @@ var DateFormats = []string{
 var client = &http.Client{}
 
 func getIconFile(name string) string {
+	if name == "" {
+		return "unknown.png"
+	}
 	icon := path.Join("icons", config.Icons, name+".png")
 	if _, err := os.Stat(icon); err != nil {
 		if strings.HasPrefix(name, "nt_") {
