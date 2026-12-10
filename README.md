@@ -25,15 +25,22 @@ is configure some options.
 
 ![Options](doc/options.png?raw=true)
 
-Some options are, well, optional, but the Service and related Key options, and a
-default location, are required. You need an API key for the service you choose.
-Both of the currently supported services (OpenWeather and Tomorrow.io) are free
-to use (for a reasonable number of requests per day).
+Choose a service in `wto`, enter its API key, and set a default location.
 
-- [OpenWeather API](https://openweathermap.org/api)
-- [Tomorrow.io API](https://docs.tomorrow.io/reference/weather-forecast)
+- OpenWeather uses [One Call API 4.0](https://openweathermap.org/api/one-call-4)
+  and requires an active One Call subscription. Enter your key in
+  `OpenWeatherKey`. If you already have a One Call 3.0 subscription, you can
+  keep using your existing key.
+- For Tomorrow.io, enter your [Tomorrow.io API key](https://docs.tomorrow.io/reference/weather-forecast)
+  in `TomorrowIoKey`.
 
-Once you've entered the service key, selection the "Location" option then enter
+OpenWeather counts current conditions, the daily forecast, and each hourly
+forecast page as separate calls. A refresh with three hourly pages uses five
+calls. The subscription includes 1,000 calls per day at no charge. To stay within that
+allowance, set the daily limit to 1,000 in your
+[OpenWeather billing settings](https://home.openweathermap.org/subscriptions).
+
+Once you've entered the service key, select the "Location" option and enter
 a ZIP code or city name, then wait a couple of seconds. When it looks like your
 desired location has been found, press Enter to save it.
 

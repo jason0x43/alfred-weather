@@ -76,7 +76,9 @@ func (c DailyCommand) Items(arg, data string) (items []alfred.Item, err error) {
 		if entry.Date.Format("1/2/2006") == now.Format("1/2/2006") {
 			if weather.IsAtNight(now) {
 				date = "Tonight"
-				icon = "nt_" + icon
+				if icon != "" {
+					icon = "nt_" + icon
+				}
 				conditions = strings.Replace(conditions, " day", " night", -1)
 			} else {
 				date = "Today"
@@ -94,11 +96,12 @@ func (c DailyCommand) Items(arg, data string) (items []alfred.Item, err error) {
 			parts = append(parts, fmt.Sprintf("☂ %d%%", entry.Precip))
 		}
 
-		parts = append(
-			parts,
-			fmt.Sprintf("☼ %s", entry.Sunrise.Format(config.TimeFormat)),
-			fmt.Sprintf("☾ %s", entry.Sunset.Format(config.TimeFormat)),
-		)
+		if !entry.Sunrise.IsZero() {
+			parts = append(parts, fmt.Sprintf("☼ %s", entry.Sunrise.Format(config.TimeFormat)))
+		}
+		if !entry.Sunset.IsZero() {
+			parts = append(parts, fmt.Sprintf("☾ %s", entry.Sunset.Format(config.TimeFormat)))
+		}
 
 		item := alfred.Item{
 			Title:    date + ": " + conditions,
@@ -107,9 +110,14 @@ func (c DailyCommand) Items(arg, data string) (items []alfred.Item, err error) {
 		}
 
 		if hasHourly(weather, entry.Date) {
+			start := entry.Sunrise
+			if start.IsZero() {
+				year, month, day := entry.Date.Date()
+				start = time.Date(year, month, day, 0, 0, 0, 0, entry.Date.Location())
+			}
 			item.Arg = &alfred.ItemArg{
 				Keyword: "hourly",
-				Data:    alfred.Stringify(&hourlyConfig{Start: &entry.Sunrise}),
+				Data:    alfred.Stringify(&hourlyConfig{Start: &start}),
 			}
 		}
 

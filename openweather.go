@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -30,57 +31,56 @@ var owIconNames = map[string]string{
 	"50n": "nt_hazy",
 }
 
-const owAPI = "https://api.openweathermap.org/data/3.0/onecall"
+const (
+	owAPI            = "https://api.openweathermap.org/data/4.0/onecall"
+	owDailyCount     = 8
+	owHourlyCount    = 48
+	owHourlyPageSize = 20
+)
 
 // OpenWeather is a weather service handle
 type OpenWeather struct {
 	apiKey string
 }
 
-type owWeather struct {
-	Current struct {
-		Temperature         float64 `json:"temp"`
-		Humidity            float64 `json:"humidity"`
-		ApparentTemperature float64 `json:"feels_like"`
-		Time                int64   `json:"dt"`
-		Weather             []struct {
-			Description string `json:"description"`
-			Icon        string `json:"icon"`
-		} `json:"weather"`
-	} `json:"current"`
-	Daily []struct {
-		Time         int64   `json:"dt"`
-		Humidity     float64 `json:"humidity"`
-		ApparentTemp struct {
-			Day     float64 `json:"day"`
-			Evening float64 `json:"eve"`
-			Morning float64 `json:"morn"`
-			Night   float64 `json:"night"`
-		} `json:"feels_like"`
+type owCondition struct {
+	Description string `json:"description"`
+	Icon        string `json:"icon"`
+}
+
+type owCurrent struct {
+	Data []struct {
+		Time         int64         `json:"dt"`
+		Temp         temperature   `json:"temp"`
+		ApparentTemp temperature   `json:"feels_like"`
+		Humidity     float64       `json:"humidity"`
+		Weather      []owCondition `json:"weather"`
+	} `json:"data"`
+}
+
+type owDaily struct {
+	Data []struct {
+		Time int64 `json:"dt"`
 		Temp struct {
-			Min float64 `json:"min"`
-			Max float64 `json:"max"`
+			Min temperature `json:"min"`
+			Max temperature `json:"max"`
 		} `json:"temp"`
-		SunsetTime  int64 `json:"sunset"`
-		SunriseTime int64 `json:"sunrise"`
-		Weather     []struct {
-			Description string `json:"description"`
-			Icon        string `json:"icon"`
-		} `json:"weather"`
-		Precip float64 `json:"pop"`
-	} `json:"daily"`
-	Hourly []struct {
-		Time         int64   `json:"dt"`
-		ApparentTemp float64 `json:"feels_like"`
-		Humidity     float64 `json:"humidity"`
-		Temp         float64 `json:"temp"`
-		Weather      []struct {
-			Description string `json:"description"`
-			Icon        string `json:"icon"`
-		} `json:"weather"`
-		Precip float64 `json:"pop"`
-	} `json:"hourly"`
-	Timezone string `json:"timezone"`
+		SunsetTime  int64         `json:"sunset"`
+		SunriseTime int64         `json:"sunrise"`
+		Weather     []owCondition `json:"weather"`
+		Precip      float64       `json:"pop"`
+	} `json:"data"`
+}
+
+type owHourly struct {
+	Data []struct {
+		Time         int64         `json:"dt"`
+		Temp         temperature   `json:"temp"`
+		ApparentTemp temperature   `json:"feels_like"`
+		Weather      []owCondition `json:"weather"`
+		Precip       float64       `json:"pop"`
+	} `json:"data"`
+	Next string `json:"next"`
 }
 
 // NewOpenWeather returns a new OpenWeather handle
@@ -89,76 +89,164 @@ func NewOpenWeather(apiKey string) OpenWeather {
 }
 
 // Forecast returns the forecast for a given location
-func (f *OpenWeather) Forecast(l Location) (weather Weather, err error) {
+func (f *OpenWeather) Forecast(l Location) (Weather, error) {
 	dlog.Printf("getting forecast for %#v", l)
 
-	units := "metric"
-
-	query := url.Values{}
-	query.Set("lat", fmt.Sprintf("%f", l.Latitude))
-	query.Set("lon", fmt.Sprintf("%f", l.Longitude))
-	query.Set("appid", f.apiKey)
-	query.Set("units", units)
-
-	url := fmt.Sprintf("%s?%s", owAPI, query.Encode())
-
-	dlog.Printf("getting URL %s", url)
-
-	var request *http.Request
-	if request, err = http.NewRequest("GET", url, nil); err != nil {
-		return
+	lat := fmt.Sprintf("%f", l.Latitude)
+	lon := fmt.Sprintf("%f", l.Longitude)
+	query := url.Values{
+		"lat":   {lat},
+		"lon":   {lon},
+		"appid": {f.apiKey},
+		"units": {"metric"},
 	}
 
-	var resp *http.Response
-	if resp, err = client.Do(request); err != nil {
-		return
+	var current owCurrent
+	if err := getOWData("current", query, &current); err != nil {
+		return Weather{}, err
+	}
+	if len(current.Data) == 0 {
+		return Weather{}, fmt.Errorf("OpenWeather returned no current conditions")
+	}
+
+	query.Set("cnt", strconv.Itoa(owDailyCount))
+	var daily owDaily
+	if err := getOWData("timeline/1day", query, &daily); err != nil {
+		return Weather{}, err
+	}
+	if len(daily.Data) == 0 {
+		return Weather{}, fmt.Errorf("OpenWeather returned no daily forecast")
+	}
+
+	hourly, err := getOWHourly(query)
+	if err != nil {
+		return Weather{}, err
+	}
+
+	var weather Weather
+	weather.URL = fmt.Sprintf("https://weather-maps.openweathermap.org/?basemap=map&cities=true&layer=temperature&lat=%s&lon=%s&zoom=8", lat, lon)
+
+	c := current.Data[0]
+	weather.Current.Summary, weather.Current.Icon = owSummary(c.Weather)
+	weather.Current.Humidity = c.Humidity
+	weather.Current.Temp = c.Temp
+	weather.Current.ApparentTemp = c.ApparentTemp
+	weather.Current.Time = time.Unix(c.Time, 0)
+
+	for i, d := range daily.Data {
+		if i == owDailyCount {
+			break
+		}
+		summary, icon := owSummary(d.Weather)
+		weather.Daily = append(weather.Daily, dailyForecast{
+			Date:     time.Unix(d.Time, 0),
+			Icon:     icon,
+			Summary:  summary,
+			HighTemp: d.Temp.Max,
+			LowTemp:  d.Temp.Min,
+			Sunrise:  owSunTime(d.SunriseTime),
+			Sunset:   owSunTime(d.SunsetTime),
+			Precip:   int(math.Round(d.Precip * 100)),
+		})
+	}
+
+	weather.Hourly = hourly
+	return weather, nil
+}
+
+func getOWHourly(query url.Values) ([]hourlyForecast, error) {
+	var forecast []hourlyForecast
+	var start, lastTime int64
+	for {
+		count := owHourlyCount - len(forecast)
+		if count > owHourlyPageSize {
+			count = owHourlyPageSize
+		}
+		query.Set("cnt", strconv.Itoa(count))
+		var page owHourly
+		if err := getOWData("timeline/1h", query, &page); err != nil {
+			return nil, err
+		}
+
+		previousCount := len(forecast)
+		for _, d := range page.Data {
+			if d.Time <= lastTime {
+				continue
+			}
+			summary, icon := owSummary(d.Weather)
+			forecast = append(forecast, hourlyForecast{
+				Time:         time.Unix(d.Time, 0),
+				Icon:         icon,
+				Summary:      summary,
+				Temp:         d.Temp,
+				ApparentTemp: d.ApparentTemp,
+				Precip:       int(math.Round(d.Precip * 100)),
+			})
+			lastTime = d.Time
+			if len(forecast) == owHourlyCount {
+				return forecast, nil
+			}
+		}
+		if page.Next == "" && len(forecast) > 0 {
+			return forecast, nil
+		}
+		if len(forecast) == previousCount {
+			return nil, fmt.Errorf("OpenWeather returned no new hourly forecast records")
+		}
+
+		// Reuse the cursor with the original endpoint and query so every page
+		// uses the same location, credentials, and units.
+		nextURL, err := url.Parse(page.Next)
+		if err != nil {
+			return nil, fmt.Errorf("OpenWeather returned an invalid hourly pagination link")
+		}
+		nextStart, err := strconv.ParseInt(nextURL.Query().Get("start"), 10, 64)
+		if err != nil || nextStart <= start {
+			return nil, fmt.Errorf("OpenWeather returned an invalid hourly pagination timestamp")
+		}
+		start = nextStart
+		query.Set("start", strconv.FormatInt(start, 10))
+	}
+}
+
+func getOWData(endpoint string, query url.Values, data interface{}) error {
+	dlog.Printf("getting OpenWeather %s", endpoint)
+	resp, err := client.Get(owAPI + "/" + endpoint + "?" + query.Encode())
+	if err != nil {
+		// The outer HTTP error contains the request URL and API key.
+		if requestErr, ok := err.(*url.Error); ok {
+			err = requestErr.Err
+		}
+		return fmt.Errorf("OpenWeather %s: %w", endpoint, err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		return weather, fmt.Errorf(resp.Status)
-	}
-
-	var w owWeather
-	if err = json.NewDecoder(resp.Body).Decode(&w); err != nil {
-		return
-	}
-
-	weather.URL = fmt.Sprintf("%s?lat=%f&lon=%f&units=%s", owAPI, l.Latitude, l.Longitude, units)
-
-	weather.Current.Summary = w.Current.Weather[0].Description
-	weather.Current.Icon = fromOWIconName(w.Current.Weather[0].Icon)
-	weather.Current.Humidity = w.Current.Humidity * 100
-	weather.Current.Temp = temperature(w.Current.Temperature)
-	weather.Current.ApparentTemp = temperature(w.Current.ApparentTemperature)
-
-	for _, d := range w.Daily {
-		f := dailyForecast{
-			Date:     time.Unix(d.Time, 0),
-			Icon:     fromOWIconName(d.Weather[0].Icon),
-			Summary:  d.Weather[0].Description,
-			HighTemp: temperature(d.Temp.Max),
-			LowTemp:  temperature(d.Temp.Min),
-			Sunrise:  time.Unix(d.SunriseTime, 0),
-			Sunset:   time.Unix(d.SunsetTime, 0),
-			Precip:   int(math.Round(d.Precip * 100)),
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if err := json.NewDecoder(resp.Body).Decode(data); err != nil {
+			return fmt.Errorf("OpenWeather %s response: %w", endpoint, err)
 		}
-		weather.Daily = append(weather.Daily, f)
+		return nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return fmt.Errorf("OpenWeather %s returned HTTP %d. Check your API key and One Call subscription", endpoint, resp.StatusCode)
+	default:
+		return fmt.Errorf("OpenWeather %s returned HTTP %d", endpoint, resp.StatusCode)
 	}
+}
 
-	for _, d := range w.Hourly {
-		f := hourlyForecast{
-			Time:         time.Unix(d.Time, 0),
-			Icon:         fromOWIconName(d.Weather[0].Icon),
-			Summary:      d.Weather[0].Description,
-			Temp:         temperature(d.Temp),
-			ApparentTemp: temperature(d.ApparentTemp),
-			Precip:       int(math.Round(d.Precip * 100)),
-		}
-		weather.Hourly = append(weather.Hourly, f)
+func owSummary(conditions []owCondition) (description, icon string) {
+	if len(conditions) == 0 {
+		return "Unknown conditions", ""
 	}
+	c := conditions[0]
+	return c.Description, fromOWIconName(c.Icon)
+}
 
-	return
+func owSunTime(timestamp int64) time.Time {
+	if timestamp == 0 {
+		return time.Time{}
+	}
+	return time.Unix(timestamp, 0)
 }
 
 func fromOWIconName(name string) string {
